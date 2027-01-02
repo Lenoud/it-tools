@@ -1,9 +1,10 @@
-import { get } from '@vueuse/core';
+import { get, set } from '@vueuse/core';
 import { merge } from 'es-toolkit/compat';
-import type { Plugin } from 'vue';
+import type { Plugin, Ref } from 'vue';
 import { watch } from 'vue';
 import { createI18n } from 'vue-i18n';
 import enBaseMessages from '../../locales/en.yml';
+import { markRightToLeft } from '@/utils/rightToLeft';
 
 const DEFAULT_LOCALE = String(import.meta.env.VITE_LANGUAGE || 'en');
 const FALLBACK_LOCALE = 'en';
@@ -38,6 +39,7 @@ export const appLocales = (() => {
 })();
 
 const i18n = createI18n({
+  postTranslation: (text) => (typeof text === 'string' ? markRightToLeft(text) : text),
   legacy: false,
   locale: DEFAULT_LOCALE,
   fallbackLocale: FALLBACK_LOCALE,
@@ -71,6 +73,30 @@ export async function loadLocaleMessages(locale: string) {
   loadedLocales.add(locale);
 }
 
+/**
+ * Sets the language of the user, and waits for its messages. Many texts are read only once, by the modules of the tools
+ * or when a tool opens, and would stay in English if the messages came later.
+ */
+async function loadInitialLocale() {
+  try {
+    // The settings are only needed on the first visit: the language is stored after that
+    const locale =
+      localStorage.getItem('locale') ||
+      (await import('@/tools-settings')).toolsSettings.default_locale ||
+      DEFAULT_LOCALE;
+    await loadLocaleMessages(locale);
+    set(i18n.global.locale as Ref<string>, locale);
+  } catch (error) {
+    // The app still works in English
+    console.error('Cannot load the language:', error);
+  }
+}
+
+// Not in unit tests and workers. This module waits, so everything that imports it can translate from the start.
+if (typeof document !== 'undefined') {
+  await loadInitialLocale();
+}
+
 export const i18nPlugin: Plugin = {
   install: (app) => {
     app.use(i18n);
@@ -79,7 +105,10 @@ export const i18nPlugin: Plugin = {
     // avoids depending on vue-i18n's locale ref generics.
     watch(
       () => getCurrentLocale(),
-      (locale) => loadLocaleMessages(locale),
+      (locale) => {
+        document.documentElement.lang = locale;
+        return loadLocaleMessages(locale);
+      },
       { immediate: true },
     );
   },
