@@ -21,6 +21,7 @@ import type { DateFormat, ToDateMapper } from './date-time-converter.types';
 import { getBrowserTimeZone, getIanaTimeZoneOptions, isAllowedTimeZone } from './date-time-converter.timezones';
 import {
   dateToExcelFormat,
+  dateToJalali,
   dateToLDAPTimestamp,
   dateToWin32FileTime,
   excelFormatToDate,
@@ -30,14 +31,17 @@ import {
   isISO8601DateTimeString,
   isISO9075DateString,
   isJSDate,
+  isJalaliDateString,
   isLDAPTimestamp,
   isMongoObjectId,
+  isPartialJalaliDateString,
   isRFC3339DateString,
   isRFC7231DateString,
   isTimestamp,
   isUTCDateString,
   isUnixTimestamp,
   isWin32FileTime,
+  jalaliToDate,
   lDAPTimestampToDate,
   toJSDate,
   win32FileTimeToUnix,
@@ -54,7 +58,7 @@ const toDate: ToDateMapper = (date) => new Date(date);
 
 const formats: DateFormat[] = [
   {
-    name: 'JS locale date string',
+    name: t('tools.date-time-converter.texts.format-js-locale-date-string'),
     fromDate: (date) => date.toString(),
     toDate,
     formatMatcher: () => false,
@@ -90,64 +94,70 @@ const formats: DateFormat[] = [
     formatMatcher: (date) => isRFC7231DateString(date),
   },
   {
-    name: 'Unix timestamp',
+    name: t('tools.date-time-converter.texts.format-unix-timestamp'),
     fromDate: (date) => String(getUnixTime(date)),
     toDate: (sec) => fromUnixTime(+sec),
     formatMatcher: (date) => isUnixTimestamp(date),
   },
   {
-    name: 'Timestamp',
+    name: t('tools.date-time-converter.texts.format-timestamp'),
     fromDate: (date) => String(getTime(date)),
     toDate: (ms) => fromTimestamp(ms),
     formatMatcher: (date) => isTimestamp(date),
   },
   {
-    name: 'UTC format',
+    name: t('tools.date-time-converter.texts.format-utc-format'),
     fromDate: (date) => date.toUTCString(),
     toDate,
     formatMatcher: (date) => isUTCDateString(date),
   },
   {
-    name: 'Mongo ObjectID',
+    name: t('tools.date-time-converter.texts.format-mongo-objectid'),
     fromDate: (date) => `${Math.floor(date.getTime() / 1000).toString(16)}0000000000000000`,
     toDate: (objectId) => new Date(Number.parseInt(objectId.substring(0, 8), 16) * 1000),
     formatMatcher: (date) => isMongoObjectId(date),
   },
   {
-    name: 'Excel date/time',
+    name: t('tools.date-time-converter.texts.format-excel-date-time'),
     fromDate: (date) => dateToExcelFormat(date),
     toDate: excelFormatToDate,
     formatMatcher: isExcelFormat,
   },
   {
-    name: 'JS Date',
+    name: t('tools.date-time-converter.texts.format-js-date'),
     fromDate: (date) => toJSDate(date),
     toDate: (date) => fromJSDate(date),
     formatMatcher: isJSDate,
   },
   {
-    name: 'LDAP YMD Timestamp',
+    name: t('tools.date-time-converter.texts.format-ldap-ymd-timestamp'),
     fromDate: (date) => dateToLDAPTimestamp(date),
     toDate: (date) => lDAPTimestampToDate(date),
     formatMatcher: isLDAPTimestamp,
   },
   {
-    name: 'Julian Date (YYYY/DDD)',
+    name: t('tools.date-time-converter.texts.format-julian-date-yyyy-ddd'),
     fromDate: (date) => format(date, 'yyyy/DDD'),
     toDate: (date) => parse(date, 'yyyy/DDD', new Date()),
     formatMatcher: (date) => /\d{4}\/\d{3}/.test(date || ''),
   },
   {
-    name: 'Win32 FileTime/LDAP 18 digits Timestamp',
+    name: t('tools.date-time-converter.texts.format-win32-filetime-ldap-18-digits-timestamp'),
     fromDate: (date) => dateToWin32FileTime(date),
     toDate: (date) => win32FileTimeToUnix(date),
     formatMatcher: isWin32FileTime,
   },
   {
-    name: '.Net ticks',
+    name: t('tools.date-time-converter.texts.format-net-ticks'),
     fromDate: (date) => ticksFromDate(date),
     toDate: (date) => ticksToDate(date) || new Date(),
     formatMatcher: (date) => /^\d+$/.test(date || ''),
+  },
+  {
+    name: t('tools.date-time-converter.texts.format-jalali'),
+    fromDate: dateToJalali,
+    toDate: jalaliToDate,
+    formatMatcher: (date) => isJalaliDateString(date),
   },
 ];
 
@@ -189,6 +199,11 @@ const normalizedDate = computed(() => {
 });
 
 function onDateInputChanged(value: string) {
+  // Do not switch to another format in the middle of a jalali date, 1405 and 1405-10-09 are also valid ISO 8601 dates
+  if (formats[formatIndex.value].toDate === jalaliToDate && isPartialJalaliDateString(value)) {
+    return;
+  }
+
   const matchingIndex = formats.findIndex(({ formatMatcher }) => formatMatcher(value));
   if (matchingIndex !== -1) {
     formatIndex.value = matchingIndex;
